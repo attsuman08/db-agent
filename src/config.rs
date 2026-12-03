@@ -88,6 +88,12 @@ fn clickhouse_enabled() -> bool {
 fn clickhouse_bind() -> SocketAddr {
     SocketAddr::from(([0, 0, 0, 0], 9000))
 }
+fn clickhouse_http_enabled() -> bool {
+    true
+}
+fn clickhouse_http_bind() -> SocketAddr {
+    SocketAddr::from(([0, 0, 0, 0], 8123))
+}
 fn api_bind() -> String {
     "0.0.0.0:8090".to_string()
 }
@@ -297,6 +303,18 @@ nestify::nest! {
             #[serde(default = "clickhouse_enabled")]
             pub enabled: bool,
             #[serde(default = "clickhouse_bind")]
+            #[schema(value_type = String)]
+            pub bind: SocketAddr,
+            #[serde(default)]
+            pub tls: Tls,
+        },
+
+        #[serde(default)]
+        #[schema(inline)]
+        pub clickhouse_http: #[derive(ToSchema, Deserialize, Serialize, DefaultFromSerde)] #[serde(default)] pub struct ClickhouseHttp {
+            #[serde(default = "clickhouse_http_enabled")]
+            pub enabled: bool,
+            #[serde(default = "clickhouse_http_bind")]
             #[schema(value_type = String)]
             pub bind: SocketAddr,
             #[serde(default)]

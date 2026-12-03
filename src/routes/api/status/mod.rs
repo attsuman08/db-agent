@@ -17,6 +17,7 @@ mod get {
         mongodb: SubsystemStatus,
         redis: SubsystemStatus,
         clickhouse: SubsystemStatus,
+        clickhouse_http: SubsystemStatus,
     }
 
     #[utoipa::path(get, path = "/", responses(
@@ -29,6 +30,7 @@ mod get {
             mongodb: state.subsystem_registry.mongodb.to_api_response(),
             redis: state.subsystem_registry.redis.to_api_response(),
             clickhouse: state.subsystem_registry.clickhouse.to_api_response(),
+            clickhouse_http: state.subsystem_registry.clickhouse_http.to_api_response(),
         })
         .ok()
     }
