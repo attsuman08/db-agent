@@ -2,6 +2,9 @@ name: Fork Publish
 
 # builds the fork's image and publishes it to ghcr.io/<owner>/db-agent only,
 # independent of the upstream workflows (which publish to Docker Hub as well)
+#
+# tags: "nightly", "sha-<commit>" and the version from Cargo.toml's
+# [package] version (e.g. "1.2.5")
 
 on:
   push:
@@ -88,6 +91,17 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Read version from Cargo.toml
+        id: version
+        run: |
+          version=$(sed -n '/^\[package\]/,/^\[/{s/^version *= *"\([^"]*\)".*/\1/p}' Cargo.toml | head -n1)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Could not read a valid [package] version from Cargo.toml (got '$version')."
+            exit 1
+          fi
+          echo "Version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Download binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -124,5 +138,6 @@ jobs:
           tags: |
             ${{ env.GHCR_IMAGE }}:nightly
             ${{ env.GHCR_IMAGE }}:sha-${{ github.sha }}
+            ${{ env.GHCR_IMAGE }}:${{ steps.version.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
