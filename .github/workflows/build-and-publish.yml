@@ -23,8 +23,6 @@ env:
   PROJECT_NAME: db-agent
   GHCR_IMAGE: ghcr.io/${{ github.repository }}
   DOCKERHUB_IMAGE: docker.io/${{ github.repository }}
-  # forks have no Docker Hub credentials, they only publish to ghcr.io/<owner>/db-agent
-  PUBLISH_DOCKERHUB: ${{ github.repository_owner == 'calagopus' }}
 
 jobs:
   dist:
@@ -185,10 +183,7 @@ jobs:
 
           IMAGE_TAGS=""
           for t in "${SUFFIXES[@]}"; do
-            IMAGE_TAGS="${IMAGE_TAGS}${IMAGE_TAGS:+,}${GHCR_IMAGE}:${t}"
-            if [[ "$PUBLISH_DOCKERHUB" == "true" ]]; then
-              IMAGE_TAGS="${IMAGE_TAGS},${DOCKERHUB_IMAGE}:${t}"
-            fi
+            IMAGE_TAGS="${IMAGE_TAGS}${IMAGE_TAGS:+,}${GHCR_IMAGE}:${t},${DOCKERHUB_IMAGE}:${t}"
           done
           echo "IMAGE_TAGS=$IMAGE_TAGS" >> $GITHUB_ENV
 
@@ -212,7 +207,6 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Login to Docker Hub
-        if: env.PUBLISH_DOCKERHUB == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -240,7 +234,6 @@ jobs:
           push-to-registry: true
 
       - name: Attach source SBOM attestation to image (Docker Hub)
-        if: env.PUBLISH_DOCKERHUB == 'true'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.DOCKERHUB_IMAGE }}
@@ -254,6 +247,4 @@ jobs:
       - name: Sign image with cosign
         run: |
           cosign sign --yes --recursive ${{ env.GHCR_IMAGE }}@${{ steps.build.outputs.digest }}
-          if [[ "$PUBLISH_DOCKERHUB" == "true" ]]; then
-            cosign sign --yes --recursive ${{ env.DOCKERHUB_IMAGE }}@${{ steps.build.outputs.digest }}
-          fi
+          cosign sign --yes --recursive ${{ env.DOCKERHUB_IMAGE }}@${{ steps.build.outputs.digest }}
