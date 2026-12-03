@@ -29,5 +29,7 @@ services:
       - 6379:6379
       # ClickHouse native proxy (config: clickhouse.bind)
       - 9000:9000
+      # ClickHouse HTTP proxy (config: clickhouse_http.bind)
+      - 8123:8123
       # Management API (config: api.bind)
       - 8090:8090

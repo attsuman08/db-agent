@@ -1,0 +1,143 @@
+name: Fork Publish
+
+# builds the fork's image and publishes it to ghcr.io/<owner>/db-agent only,
+# independent of the upstream workflows (which publish to Docker Hub as well)
+#
+# tags: "nightly", "sha-<commit>" and the version from Cargo.toml's
+# [package] version (e.g. "1.2.5")
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+env:
+  BIN_NAME: db-agent
+  GHCR_IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  dist:
+    name: Dist
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            target: x86_64-unknown-linux-musl
+            jemalloc_lg_page: 12
+          - arch: arm64
+            target: aarch64-unknown-linux-musl
+            jemalloc_lg_page: 16
+
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          toolchain: stable
+          target: ${{ matrix.target }}
+          cache-key: ${{ matrix.target }}
+
+      - name: Install cross
+        env:
+          CARGO_BUILD_WARNINGS: allow
+        run: cargo install cross --git https://github.com/cross-rs/cross --rev 8c1a8aa4b661711f4b7b6ac07c2e8929ce2f7d27 --locked
+
+      - name: Build relay binary
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cross build --release --target ${{ matrix.target }} -p relay
+
+      - name: Run cargo test
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+          JEMALLOC_SYS_WITH_LG_PAGE: ${{ matrix.jemalloc_lg_page }}
+          RELAY_BINARY_PATH: target/${{ matrix.target }}/release/relay
+        run: cross test --release --target ${{ matrix.target }} --workspace
+
+      - name: Build release binary
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+          JEMALLOC_SYS_WITH_LG_PAGE: ${{ matrix.jemalloc_lg_page }}
+          RELAY_BINARY_PATH: target/${{ matrix.target }}/release/relay
+        run: cross build --release --target ${{ matrix.target }}
+
+      - name: Prepare binary
+        run: |
+          mkdir -p ".docker/${{ matrix.arch }}"
+          cp "target/${{ matrix.target }}/release/$BIN_NAME" ".docker/${{ matrix.arch }}/calagopus-db-agent"
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bin-${{ matrix.arch }}
+          path: .docker/${{ matrix.arch }}/calagopus-db-agent
+
+  image:
+    name: Publish image
+    needs: [dist]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read version from Cargo.toml
+        id: version
+        run: |
+          version=$(sed -n '/^\[package\]/,/^\[/{s/^version *= *"\([^"]*\)".*/\1/p}' Cargo.toml | head -n1)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Could not read a valid [package] version from Cargo.toml (got '$version')."
+            exit 1
+          fi
+          echo "Version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Download binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bin-*
+          path: dist
+
+      - name: Prepare binaries
+        run: |
+          for arch in amd64 arm64; do
+            mkdir -p ".docker/$arch"
+            cp "dist/bin-$arch/calagopus-db-agent" ".docker/$arch/calagopus-db-agent"
+          done
+          chmod +x .docker/*/calagopus-db-agent
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.GHCR_IMAGE }}:nightly
+            ${{ env.GHCR_IMAGE }}:sha-${{ github.sha }}
+            ${{ env.GHCR_IMAGE }}:${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

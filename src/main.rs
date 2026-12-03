@@ -403,6 +403,16 @@ async fn main_rt() {
             ),
         );
     }
+    if config.load().clickhouse_http.enabled {
+        spawn_subsystem(
+            "clickhouse_http",
+            subsystems::clickhouse_http::run(
+                Arc::clone(&config),
+                Arc::clone(&registry.clickhouse_http),
+                Arc::clone(&database_route_manager),
+            ),
+        );
+    }
 
     tracing::info!("connecting to docker");
     let docker = {
