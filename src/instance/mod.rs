@@ -29,6 +29,7 @@ pub mod operations;
 pub mod remote;
 pub mod resource_history;
 pub mod resources;
+pub mod user_config;
 pub mod websocket;
 
 pub const STDERR_CAPTURE_LIMIT: usize = 8 * 1024;

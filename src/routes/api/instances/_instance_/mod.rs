@@ -9,6 +9,7 @@ use axum::{
 };
 use utoipa_axum::{router::OpenApiRouter, routes};
 
+mod config;
 pub mod databases;
 mod export;
 mod import;
@@ -165,6 +166,7 @@ mod delete {
 
 pub fn router(state: &State) -> OpenApiRouter<State> {
     OpenApiRouter::new()
+        .nest("/config", config::router(state))
         .nest("/export", export::router(state))
         .nest("/import", import::router(state))
         .nest("/logs", logs::router(state))

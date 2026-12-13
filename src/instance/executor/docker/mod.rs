@@ -306,12 +306,14 @@ trait DockerStoredInstanceExt {
         config: &crate::config::Config,
         host_mounts: Option<&host_mounts::HostMountTable>,
         relay: Option<&Path>,
+        config_mounts: &[crate::instance::user_config::ConfigMount],
     ) -> bollard::models::HostConfig;
     fn container_config(
         &self,
         config: &crate::config::Config,
         host_mounts: Option<&host_mounts::HostMountTable>,
         relay: Option<&Path>,
+        config_mounts: &[crate::instance::user_config::ConfigMount],
     ) -> bollard::models::ContainerCreateBody;
 }
 
@@ -456,6 +458,7 @@ impl DockerStoredInstanceExt for StoredInstance {
         config: &crate::config::Config,
         host_mounts: Option<&host_mounts::HostMountTable>,
         relay: Option<&Path>,
+        config_mounts: &[crate::instance::user_config::ConfigMount],
     ) -> bollard::models::HostConfig {
         let mut mounts = vec![bollard::models::Mount {
             typ: Some(bollard::models::MountType::BIND),
@@ -501,6 +504,19 @@ impl DockerStoredInstanceExt for StoredInstance {
             });
         }
 
+        for mount in config_mounts {
+            mounts.push(bollard::models::Mount {
+                typ: Some(bollard::models::MountType::BIND),
+                source: Some(host_mounts::translate_source(
+                    host_mounts,
+                    &mount.source.to_string_lossy(),
+                )),
+                target: Some(mount.target.to_string()),
+                read_only: Some(true),
+                ..Default::default()
+            });
+        }
+
         let cfg = config.load();
         let (mounts, binds) = split_selinux_binds(mounts);
 
@@ -520,6 +536,7 @@ impl DockerStoredInstanceExt for StoredInstance {
         config: &crate::config::Config,
         host_mounts: Option<&host_mounts::HostMountTable>,
         relay: Option<&Path>,
+        config_mounts: &[crate::instance::user_config::ConfigMount],
     ) -> bollard::models::ContainerCreateBody {
         let cfg = config.load();
         let timezone = self
@@ -543,7 +560,7 @@ impl DockerStoredInstanceExt for StoredInstance {
                     CONTAINER_TYPE_DATABASE.to_string(),
                 ),
             ])),
-            host_config: Some(self.host_config(config, host_mounts, relay)),
+            host_config: Some(self.host_config(config, host_mounts, relay, config_mounts)),
             attach_stdin: Some(true),
             attach_stdout: Some(true),
             attach_stderr: Some(true),
@@ -1742,7 +1759,7 @@ impl super::ContainerExecutor for DockerExecutor {
         &self,
         instance: &super::super::Instance,
     ) -> Result<Arc<dyn super::ProcessHandle>, anyhow::Error> {
-        let data = instance.data.read().await.clone();
+        let mut data = instance.data.read().await.clone();
         let data_dir = self.app_config.data_path(data.uuid);
 
         self.pull_image(instance, &data.image, false).await?;
@@ -1758,8 +1775,16 @@ impl super::ContainerExecutor for DockerExecutor {
         self.chown(&socket_dir, data.image_uid, data.image_gid)?;
 
         let relay = crate::bins::get_relay_bin_path(&self.app_config).await?;
-        let bollard_config =
-            data.container_config(&self.app_config, self.host_mounts(), relay.as_deref());
+        let settings = crate::instance::user_config::prepare(&self.app_config, &data).await;
+        if let Some(cmd) = settings.cmd {
+            data.cmd = Some(cmd);
+        }
+        let bollard_config = data.container_config(
+            &self.app_config,
+            self.host_mounts(),
+            relay.as_deref(),
+            &settings.mounts,
+        );
 
         let container = self
             .docker
