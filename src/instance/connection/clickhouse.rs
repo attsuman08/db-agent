@@ -12,6 +12,14 @@ pub static BACKUP_RUN_ID: std::sync::LazyLock<uuid::Uuid> =
 const SYSTEM_DATABASES: &str = "system, information_schema, INFORMATION_SCHEMA";
 const SYSTEM_DATABASE_NAMES: [&str; 3] = ["system", "information_schema", "INFORMATION_SCHEMA"];
 
+/// system tables a user needs to inspect their own tables (clients validating their
+/// schema, waiting for mutations, ...), with select_from_system_db_requires_grant
+/// (the default) they are unreadable without an explicit grant
+///
+/// only tables that hide the rows of tables the user has no SHOW TABLES on belong
+/// here, system.processes or system.query_log would show every user's queries
+const SYSTEM_METADATA_TABLES: [&str; 2] = ["data_skipping_indices", "mutations"];
+
 /// the `(database, table)` pairs of a `metadata/<db>/<table>.sql` backup listing
 pub fn parse_backup_tables(listing: &str) -> Vec<(String, String)> {
     let decode = |name: &str| {
@@ -270,8 +278,16 @@ impl DatabaseConnection for ClickhouseConnection {
             &format!("GRANT {privileges} ON {database}.* TO {user}"),
             &[],
         )
-        .await
-        .map(|_| ())
+        .await?;
+
+        // granted per user rather than per database and never revoked, every row of
+        // these is filtered by the user's database grants
+        for table in SYSTEM_METADATA_TABLES {
+            self.run(&format!("GRANT SELECT ON system.{table} TO {user}"), &[])
+                .await?;
+        }
+
+        Ok(())
     }
 
     async fn create_database(&self, name: &str) -> anyhow::Result<()> {

@@ -108,6 +108,7 @@ impl crate::commands::CliCommand<DiagnosticsArgs> for DiagnosticsCommand {
                     ("mongodb", config.mongodb.enabled),
                     ("redis", config.redis.enabled),
                     ("clickhouse", config.clickhouse.enabled),
+                    ("clickhouse_http", config.clickhouse_http.enabled),
                 ] {
                     write_line(
                         &mut output,
