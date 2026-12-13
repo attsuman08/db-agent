@@ -1,6 +1,8 @@
 use super::State;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
+mod history;
+
 mod get {
     use crate::{
         response::{ApiResponse, ApiResponseResult},
@@ -34,6 +36,7 @@ mod get {
 
 pub fn router(state: &State) -> OpenApiRouter<State> {
     OpenApiRouter::new()
+        .nest("/history", history::router(state))
         .routes(routes!(get::route))
         .with_state(state.clone())
 }

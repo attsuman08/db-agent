@@ -456,6 +456,7 @@ async fn main_rt() {
         instance_manager: Arc::new(instance::manager::InstanceManager::default()),
         database_route_manager: Arc::clone(&database_route_manager),
         container_executor,
+        resource_history: Arc::new(instance::resource_history::ResourceHistory::new(&config)),
     });
 
     tokio::spawn({
@@ -465,6 +466,7 @@ async fn main_rt() {
             state.instance_manager.boot(&state).await;
         }
     });
+    tokio::spawn(Arc::clone(&state.resource_history).run(Arc::clone(&state.instance_manager)));
 
     let app = OpenApiRouter::new()
         .merge(routes::router(&state))

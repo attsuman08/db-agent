@@ -289,6 +289,11 @@ impl InstanceManager {
             .database_route_manager
             .mariadb_versions
             .remove(instance.uuid);
+        instance
+            .app_state
+            .resource_history
+            .delete_instance(instance.uuid)
+            .await;
 
         Ok(())
     }

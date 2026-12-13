@@ -27,6 +27,7 @@ pub mod manager;
 pub mod mariadb_version;
 pub mod operations;
 pub mod remote;
+pub mod resource_history;
 pub mod resources;
 pub mod websocket;
 

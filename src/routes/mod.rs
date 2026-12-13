@@ -30,6 +30,7 @@ pub struct AppState {
     pub instance_manager: Arc<crate::instance::manager::InstanceManager>,
     pub database_route_manager: Arc<crate::instance::manager::DatabaseRouteManager>,
     pub container_executor: Arc<dyn crate::instance::executor::ContainerExecutor>,
+    pub resource_history: Arc<crate::instance::resource_history::ResourceHistory>,
 }
 
 #[derive(ToSchema, Serialize, Deserialize)]

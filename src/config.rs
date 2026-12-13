@@ -51,6 +51,33 @@ fn websocket_log_count() -> usize {
     150
 }
 
+fn resource_history_enabled() -> bool {
+    true
+}
+fn resource_history_flush_interval() -> u64 {
+    10
+}
+fn resource_history_tiers() -> Vec<ResourceHistoryTier> {
+    vec![
+        ResourceHistoryTier {
+            step: 1,
+            retention: 60 * 60,
+        },
+        ResourceHistoryTier {
+            step: 10,
+            retention: 7 * 24 * 60 * 60,
+        },
+        ResourceHistoryTier {
+            step: 60,
+            retention: 365 * 24 * 60 * 60,
+        },
+        ResourceHistoryTier {
+            step: 10 * 60,
+            retention: 0,
+        },
+    ]
+}
+
 fn database_url() -> String {
     "sqlite:///var/lib/calagopus-db-agent/data/database.db".to_string()
 }
@@ -222,6 +249,14 @@ pub struct Tls {
     pub key: String,
 }
 
+#[derive(Clone, Copy, Debug, ToSchema, Deserialize, Serialize, PartialEq, Eq)]
+pub struct ResourceHistoryTier {
+    /// Width of one bucket in seconds.
+    pub step: u64,
+    /// How long buckets are kept in seconds, `0` keeps them forever.
+    pub retention: u64,
+}
+
 nestify::nest! {
     #[derive(ToSchema, Deserialize, Serialize, DefaultFromSerde)]
     pub struct InnerConfig {
@@ -248,6 +283,17 @@ nestify::nest! {
 
         #[serde(default = "tcp_congestion_control")]
         pub tcp_congestion_control: String,
+
+        #[serde(default)]
+        #[schema(inline)]
+        pub resource_history: #[derive(ToSchema, Deserialize, Serialize, DefaultFromSerde)] #[serde(default)] pub struct ResourceHistory {
+            #[serde(default = "resource_history_enabled")]
+            pub enabled: bool,
+            #[serde(default = "resource_history_flush_interval")]
+            pub flush_interval: u64,
+            #[serde(default = "resource_history_tiers")]
+            pub tiers: Vec<ResourceHistoryTier>,
+        },
 
         #[serde(default)]
         #[schema(inline)]
@@ -445,6 +491,40 @@ impl Docker {
     }
 }
 
+impl ResourceHistory {
+    pub fn validate(&self) -> anyhow::Result<()> {
+        let max_tiers = crate::instance::resource_history::MAX_TIERS;
+        if self.tiers.len() > max_tiers {
+            return Err(anyhow::anyhow!(
+                "resource_history.tiers may contain at most {max_tiers} tiers"
+            ));
+        }
+
+        let mut seen = std::collections::HashSet::new();
+        for tier in &self.tiers {
+            if tier.step == 0 {
+                return Err(anyhow::anyhow!(
+                    "resource_history.tiers step must be at least 1 second"
+                ));
+            }
+            if tier.retention != 0 && tier.retention < tier.step {
+                return Err(anyhow::anyhow!(
+                    "resource_history.tiers retention of the {}s tier must be 0 or at least its step",
+                    tier.step
+                ));
+            }
+            if !seen.insert(tier.step) {
+                return Err(anyhow::anyhow!(
+                    "resource_history.tiers contains the {}s step more than once",
+                    tier.step
+                ));
+            }
+        }
+
+        Ok(())
+    }
+}
+
 pub const FORBIDDEN_PATHS: &[&str] = &[
     "ignore_config_updates",
     "ignore_upgrades",
@@ -514,6 +594,7 @@ impl Config {
         let inner: InnerConfig = serde_saphyr::from_reader(reader)
             .context(format!("failed to parse config file {path}"))?;
 
+        inner.resource_history.validate()?;
         Self::ensure_directories(&inner)?;
 
         let (stdout_writer, stdout_guard) =
@@ -669,6 +750,7 @@ impl Config {
     }
 
     pub fn replace(&self, new: InnerConfig) -> anyhow::Result<()> {
+        new.resource_history.validate()?;
         Self::save_to(&self.path, &new)?;
 
         let old_debug = self.load().debug;
